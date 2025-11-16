@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Tournoi U11 AS Dragon — Suivi Live</title>
+  <style>
+    body{font-family:Arial,Helvetica,sans-serif;margin:0;padding:0;background:#f7f7f7;color:#111}
+    header{background:#c62828;color:white;padding:12px 16px}
+    main{padding:12px;max-width:1100px;margin:12px auto}
+    h1,h2{margin:6px 0}
+    .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
+    table{width:100%;border-collapse:collapse;background:white}
+    th,td{padding:6px 8px;border:1px solid #ddd;text-align:left}
+    th{background:#eee}
+    .small{font-size:0.9rem;color:#555}
+    footer{padding:12px;text-align:center;font-size:0.9rem;color:#666}
+    .status{padding:8px;border-radius:6px;margin-bottom:8px;background:#fff}
+    @media (max-width:480px){header{padding:10px} main{padding:8px} th,td{padding:8px 6px}}
+  </style>
+</head>
+<body>
+<header>
+  <h1>Tournoi U11 AS Dragon — Suivi Live</h1>
+  <div class="small">Mise à jour automatique toutes les 30 secondes — Remplacez SHEET_ID dans le script par votre ID Google Sheets publié.</div>
+</header>
+<main>
+  <div class="status" id="status">Statut : prêt</div>
+  <h2>Poules</h2>
+  <div class="grid" id="poulesContainer">
+    <!-- Poules A-D s'afficheront ici -->
+  </div>
+
+  <h2>Phases finales</h2>
+  <div id="finalesContainer" class="grid">
+    <!-- Phases finales s'afficheront ici -->
+  </div>
+
+  <h2>Instructions rapides</h2>
+  <div style="background:#fff;padding:10px;border:1px solid #eee">
+    <ol>
+      <li>Ouvre ton Google Sheets (le fichier importé depuis Excel).</li>
+      <li>Fichier → Publier sur le web → Choisir chaque feuille (Poule A, Poule B, Poule C, Poule D, Phases finales) et publier au format CSV.</li>
+      <li>Récupère l <code>Sheet ID</code> (partie dans l'URL entre <code>/d/</code> et <code>/edit</code>).</li>
+      <li>Dans le fichier <code>tournoi_live.html</code>, remplace <code>const SHEET_ID = 'VOTRE_SHEET_ID';</code> par ton ID.</li>
+      <li>Héberge ce fichier sur n'importe quel hébergeur statique (GitHub Pages, Netlify, ou le serveur du club) ou ouvre localement (test) — si tu ouvres localement, certains navigateurs bloquent les requêtes fetch vers Google (utilise un hébergement ou Chrome avec le flag adéquat).</li>
+    </ol>
+  </div>
+
+  <footer>Fichier généré automatiquement — modifie le design si tu veux. Contacte-moi si tu veux que je t'aide à héberger.</footer>
+</main>
+
+<script>
+// --------- CONFIG ---------
+// Remplacez par votre Google Sheets ID (la partie entre /d/ et /edit dans l'URL)
+const SHEET_ID = "VOTRE_SHEET_ID";
+
+// Maps: feuille public -> affichage local
+const SHEET_MAP = [
+  {sheetName: "Poule A", display: "Poule A"},
+  {sheetName: "Poule B", display: "Poule B"},
+  {sheetName: "Poule C", display: "Poule C"},
+  {sheetName: "Poule D", display: "Poule D"},
+  {sheetName: "Phases finales", display: "Phases finales"}
+];
+
+const REFRESH_INTERVAL_MS = 30000; // 30s
+
+// Utility: fetch CSV for a sheet and parse simple CSV
+async function fetchSheetCSV(sheetName) {
+  // Google Sheets CSV export endpoint
+  const url = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:csv&sheet=${encodeURIComponent(sheetName)}`;
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`Erreur HTTP ${res.status}`);
+  const text = await res.text();
+  return parseCSV(text);
+}
+
+function parseCSV(text) {
+  // Simple CSV parser (handles quoted commas)
+  const rows = [];
+  const lines = text.split(/\r?\n/);
+  for (let line of lines) {
+    if (line.trim() === "") continue;
+    const cols = [];
+    let cur = "";
+    let inQuotes = false;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (ch === '"' ) { inQuotes = !inQuotes; continue; }
+      if (ch === ',' && !inQuotes) { cols.push(cur); cur = ""; continue; }
+      cur += ch;
+    }
+    cols.push(cur);
+    rows.push(cols);
+  }
+  return rows;
+}
+
+function renderTableFromCSV(rows) {
+  if (!rows || rows.length === 0) return document.createTextNode("Aucune donnée");
+  const table = document.createElement("table");
+  const thead = document.createElement("thead");
+  const trh = document.createElement("tr");
+  rows[0].forEach(h => {
+    const th = document.createElement("th"); th.textContent = h; trh.appendChild(th);
+  });
+  thead.appendChild(trh);
+  table.appendChild(thead);
+  const tbody = document.createElement("tbody");
+  rows.slice(1).forEach(r => {
+    const tr = document.createElement("tr");
+    r.forEach(c => { const td = document.createElement("td"); td.textContent = c; tr.appendChild(td); });
+    tbody.appendChild(tr);
+  });
+  table.appendChild(tbody);
+  return table;
+}
+
+async function refreshAll() {
+  const status = document.getElementById("status");
+  status.textContent = "Statut : mise à jour...";
+  try {
+    // Poules
+    const poc = document.getElementById("poulesContainer");
+    poc.innerHTML = "";
+    for (let m of SHEET_MAP.slice(0,4)) {
+      try {
+        const rows = await fetchSheetCSV(m.sheetName);
+        const card = document.createElement("div");
+        card.style.background = "#fff";
+        card.style.padding = "8px";
+        card.style.border = "1px solid #eee";
+        const h = document.createElement("h3"); h.textContent = m.display; h.style.marginTop = "0";
+        card.appendChild(h);
+        card.appendChild(renderTableFromCSV(rows));
+        poc.appendChild(card);
+      } catch (e) {
+        const card = document.createElement("div");
+        card.style.background = "#fff";
+        card.style.padding = "8px";
+        card.style.border = "1px solid #eee";
+        const h = document.createElement("h3"); h.textContent = m.display; h.style.marginTop = "0";
+        card.appendChild(h);
+        const p = document.createElement("p"); p.textContent = "Erreur récupération : " + e.message; card.appendChild(p);
+        poc.appendChild(card);
+      }
+    }
+
+    // Phases finales
+    const finCont = document.getElementById("finalesContainer");
+    finCont.innerHTML = "";
+    try {
+      const rows = await fetchSheetCSV(SHEET_MAP[4].sheetName);
+      const card = document.createElement("div");
+      card.style.background = "#fff";
+      card.style.padding = "8px";
+      card.style.border = "1px solid #eee";
+      const h = document.createElement("h3"); h.textContent = SHEET_MAP[4].display; h.style.marginTop = "0";
+      card.appendChild(h);
+      card.appendChild(renderTableFromCSV(rows));
+      finCont.appendChild(card);
+    } catch (e) {
+      const card = document.createElement("div");
+      card.style.background = "#fff";
+      card.style.padding = "8px";
+      card.style.border = "1px solid #eee";
+      const h = document.createElement("h3"); h.textContent = SHEET_MAP[4].display; h.style.marginTop = "0";
+      card.appendChild(h);
+      const p = document.createElement("p"); p.textContent = "Erreur récupération : " + e.message; card.appendChild(p);
+      finCont.appendChild(card);
+    }
+
+    status.textContent = "Statut : dernières données chargées à " + new Date().toLocaleTimeString();
+  } catch (err) {
+    status.textContent = "Statut : erreur générale — " + err.message;
+  }
+}
+
+// Auto-refresh
+refreshAll();
+setInterval(refreshAll, REFRESH_INTERVAL_MS);
+</script>
+</body>
+</html>
